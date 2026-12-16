@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-dispatch",
-  "version": "0.1.0",
-  "description": "Thin Bunny-style dispatch plugin for dsh: the coordinator preset delegates tasks to independent DeepSeek Flash sessions and receives each report as a new turn.",
+  "version": "0.2.0",
+  "description": "Bunny-style dispatch plugin for dsh: coordinator preset, independent DeepSeek Flash task sessions, spaces with context.md briefs, and a native full workbench.",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -13,6 +13,7 @@
   "exports": {
     ".": "./lib/index.js",
     "./coordinator": "./lib/coordinator.js",
+    "./context": "./lib/context.js",
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
@@ -34,7 +35,10 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-session-panel",
+        "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }

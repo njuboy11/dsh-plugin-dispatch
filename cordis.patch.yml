@@ -1,7 +1,9 @@
 # dsh-plugin-dispatch bundle patch.
 # Install as a dsh bundle (`dsh plugin --profile <name> add <path-or-github>`).
-# The single service row mounts the host half (dispatch service, task controller,
-# GET /api/dsh-plugin-dispatch/tasks) and the browser half (lib/client.js).
+# The single service row mounts the host half (dispatch service, spaces and
+# context.md, task controller, GET /api/dsh-plugin-dispatch/tasks and
+# /api/dsh-plugin-dispatch/workbench) and the browser half (lib/client.js,
+# including the native dispatch workbench panel).
 - insert:
     # 1) 全局调度服务：任务控制器 + 主控工具依赖的 dispatch 服务
     - id: dsh-plugin-dispatch
@@ -16,13 +18,13 @@
         # 主控 preset id（与下方 preset-coordinator 的 id 一致）
         coordinatorPreset: coordinator
 
-    # 2) 主控 preset：基础工具 + 精简调度提示词 + 五个 assignment_* 工具
+    # 2) 主控 preset：基础工具 + 调度提示词 + 五个 space_* 与五个 assignment_* 工具
     - id: preset-coordinator
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: coordinator
         name: 主控模式
-        description: 把任务派发给独立执行会话（默认 DeepSeek Flash + max）并核对回报
+        description: 创建事项并维护 context.md，把任务派发给独立执行会话（默认 DeepSeek Flash + max）并核对结案
         order: 0
         plugins:
           - id: persona
