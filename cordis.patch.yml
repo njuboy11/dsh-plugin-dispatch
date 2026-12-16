@@ -1,0 +1,78 @@
+# dsh-plugin-dispatch bundle patch.
+# Install as a dsh bundle (`dsh plugin --profile <name> add <path-or-github>`).
+# The single service row mounts the host half (dispatch service, task controller,
+# GET /api/dsh-plugin-dispatch/tasks) and the browser half (lib/client.js).
+- insert:
+    # 1) 全局调度服务：任务控制器 + 主控工具依赖的 dispatch 服务
+    - id: dsh-plugin-dispatch
+      name: dsh-plugin-dispatch
+      config:
+        # 任务执行会话默认模型（可配置；默认 DeepSeek Flash + 思考强度 max）
+        taskProvider: deepseek-official
+        taskModel: deepseek-flash
+        taskReasoningEffort: max
+        # 任务执行会话使用的 dsh 自带 preset
+        taskPreset: standard
+        # 主控 preset id（与下方 preset-coordinator 的 id 一致）
+        coordinatorPreset: coordinator
+
+    # 2) 主控 preset：基础工具 + 精简调度提示词 + 五个 assignment_* 工具
+    - id: preset-coordinator
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: coordinator
+        name: 主控模式
+        description: 把任务派发给独立执行会话（默认 DeepSeek Flash + max）并核对回报
+        order: 0
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a coordinator agent powered by the {{model}} model.
+              suffix: You delegate work to independent task sessions and verify their reports.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  summarizationProvider: deepseek-official
+                  summarizationModel: deepseek-flash
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: dispatch-coordinator
+            name: dsh-plugin-dispatch/coordinator
