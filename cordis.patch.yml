@@ -1,8 +1,10 @@
 # dsh-plugin-dispatch bundle patch.
 # Install as a dsh bundle (`dsh plugin --profile <name> add <path-or-github>`).
 # The single service row mounts the host half (dispatch service, spaces and
-# context.md, task controller, GET /api/dsh-plugin-dispatch/tasks and
-# /api/dsh-plugin-dispatch/workbench) and the browser half (lib/client.js,
+# context.md, task controller, memory ledger, reminders/periodic tasks, task
+# report files, GET /api/dsh-plugin-dispatch/tasks and
+# /api/dsh-plugin-dispatch/workbench, authenticated POST
+# /api/dsh-plugin-dispatch/actions) and the browser half (lib/client.js,
 # including the native dispatch workbench panel).
 - insert:
     # 1) 全局调度服务：任务控制器 + 主控工具依赖的 dispatch 服务
@@ -26,8 +28,11 @@
         maxConcurrentTasks: 2
         maxRetries: 2
         maxReworks: 2
+        # 任务报告文件读取上限（字节）与提醒最小间隔
+        reportFileMaxBytes: 524288
+        minReminderIntervalMs: 1000
 
-    # 2) 主控 preset：基础工具 + 调度提示词 + 五个 space_* 与九个 assignment_* 工具
+    # 2) 主控 preset：基础工具 + 调度提示词 + space_* / assignment_* / memory_* / schedule_* 工具
     - id: preset-coordinator
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -65,6 +70,8 @@
               allowParallelInProgress: true
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+            config:
+              mode: legacy
           - id: compaction
             name: cordis:group
             group: true

@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-dispatch",
-  "version": "0.3.0",
-  "description": "Bunny-style dispatch plugin for dsh: coordinator preset, independent task sessions, spaces with context.md, machine checks, read-only review, verification gates, task state machine, restart recovery and a native workbench.",
+  "version": "0.4.0",
+  "description": "Bunny-style dispatch plugin for dsh: coordinator preset, independent task sessions, spaces with context.md, machine checks, read-only review, verification gates, task state machine, restart recovery, native workbench with write actions, memory ledger, reminders/periodic tasks, task report files, deliverable checks and native user questions.",
   "license": "MIT",
   "private": true,
   "repository": {

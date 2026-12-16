@@ -1,29 +1,35 @@
 # dsh-plugin-dispatch
 
-在 dsh（0.3.0-rc.3）上实现「高级模型主控 + 次等模型执行」的完整版调度插件（Batch 1–3）：
+在 dsh（0.3.0-rc.3）上实现「高级模型主控 + 次等模型执行」的完整版调度插件（Batch 1–4）：
 
 - **Batch 1**：主控 preset、事项（space）与七章节 `context.md` 简报、独立执行会话（默认 `deepseek-official/deepseek-flash` + `reasoningEffort: max`）、`[任务回报]` 自动回主控、原生三栏工作台（事项/简报/任务详情/动态流/打开任务或复核会话）。
 - **Batch 2**：完成标准的机器检查（任务结束时自动运行，写入 `verification`）、核对门禁（回报送达 + 必须给出 conclusion、至少一条 evidence、open_issues；机器检查/独立复核不得失败或进行中才能结案）、独立只读复核（`reviewer` preset，仅 read/glob/grep）、返工（主控 `assignment_send` 或复核 `auto_rework`）与返工上限、遗留问题、核对/返工记录在工作台与动态流展示。
 - **Batch 3**：完整任务状态机（`queued / running / verifying / closed / stopped / cancelled / taken_over`，迁移规则由宿主强制校验）、执行失败自动重试（上限可配）、`stopped` 可续跑/接手、待投回报队列落盘（`pendingDeliveries` + `deliveredKeys`）、主控忙时排队并在空闲后**合并为一条 `[任务回报]`** 投递、dsh 重启后恢复运行中任务（`ctx.agents.resume`，失败则明确标记 `stopped(resume_failed)` 并发送 `[任务停止]`，可用 `assignment_resume` 续跑/新建会话兜底）、未送达回报补投且按交付键去重。
+- **Batch 4**：原生工作台写操作（新建/编辑事项、编辑保存 `context.md`、任务停止/取消/续跑/返工/标记完成，经带认证的 `POST /api/dsh-plugin-dispatch/actions` 落盘，失败明确提示）、记忆账本（纠正/约束/待答问题三类，主控 `memory_add/update/close/list` 工具，工作台查看）、定时提醒与周期任务（主控 `schedule_create/list/cancel` 工具，到点作为新一轮唤醒主控，主控忙/离线时持久排队不打断，落盘且重启不丢、错过只补一次）、任务报告文件（默认 `report-<taskId>.md`，自动追加存在性检查并读取内容进回报与工作台）与结案交付物登记（`path` 必填、结案时校验文件存在，缺失拒绝结案）、dsh 原生问卷（主控使用 `ask_user_question` / `ctx.userQuestions` 发起并拿回结构化回答）、并行任务（多任务独立会话/报告/检查互不干扰）。
 
 ## 组成
 
-- `lib/index.js`：宿主插件，提供 `dispatch` 服务（事项、任务状态机、机器检查、独立复核、返工/重试、持久化投递队列、重启恢复、动态流、HTTP API）：
-  - v3 状态持久化到 `state.json`（`spaces / tasks / activity / pendingDeliveries / deliveredKeys`）；每个事项的 `context.md` 是磁盘上的真实文件；
-  - 自动迁移旧薄版 `tasks.json` 与 v2 状态；旧状态名 `completed → verifying`、`failed → stopped(legacy_failed)`、`interrupted → stopped(legacy_interrupted)`；
+- `lib/index.js`：宿主插件，提供 `dispatch` 服务（事项、任务状态机、机器检查、独立复核、返工/重试、持久化投递队列、重启恢复、动态流、记忆账本、定时提醒/周期任务、任务报告文件与交付物校验、HTTP API）：
+  - v4 状态持久化到 `state.json`（`spaces / tasks / memories / reminders / activity / pendingDeliveries / deliveredKeys`）；每个事项的 `context.md` 是磁盘上的真实文件；
+  - 自动迁移旧薄版 `tasks.json` 与 v2/v3 状态；旧状态名 `completed → verifying`、`failed → stopped(legacy_failed)`、`interrupted → stopped(legacy_interrupted)`；
   - 任务执行会话用 `ctx.agents.create` + `agentPresets.mount` 创建，重启恢复用 `ctx.agents.resume`；任务默认 `standard` 预设、`deepseek-official/deepseek-flash` + `effort=max`；
   - 独立复核会话用独立只读 `reviewer` 预设（`dsh-tool-fs` 关闭 write/edit/applyPatch，只读 + 搜索；不挂 bash）；
   - 回报投递：主控在线空闲时立即投递；主控忙时标记 `queuedWhileBusy` 等待；离线/重启期间留在磁盘队列；空闲或重启恢复后按 coordinator 合并为一条带交付键的 `[任务回报]` / `[复核回报]`；发送前落盘 `attemptedAt` 并扫描主控会话日志按交付键去重；
-  - HTTP API：`GET /api/dsh-plugin-dispatch/workbench`（`apiVersion: 1`，含 `spaces`（含 `sections`）、`tasks`、`activity`、`summary`、`pendingDeliveries`）和 `GET /api/dsh-plugin-dispatch/tasks?sessionId=<主控会话 ID>`（可按 `spaceId` 过滤）。
+  - HTTP API：`GET /api/dsh-plugin-dispatch/workbench`（`apiVersion: 2`，含 `spaces`（含 `sections` 与 `contextContent`）、`tasks`、`memories`、`reminders`、`activity`、`summary`、`pendingDeliveries`）、`GET /api/dsh-plugin-dispatch/tasks?sessionId=<主控会话 ID>`（可按 `spaceId` 过滤）以及带认证的 `POST /api/dsh-plugin-dispatch/actions`（工作台写操作，`auth: 'required'`，1MB 请求体上限，JSON 错误 400/404 携带明确 `error`）。
 - `lib/checks.js`：机器检查。支持 `file_exists / file_contains / file_not_contains / heading_contains`（兼容 `exists / contains / not_contains / title_contains` 等别名）；路径相对任务 `cwd`；`heading_contains` 支持 Markdown ATX 与 setext 标题；`case_sensitive: false` 可忽略大小写；最多 50 项，单文件 32MB。
 - `lib/review.js`：只读复核提示词与复核回复解析（优先解析 fenced JSON / 平衡 JSON，兜底纯文本 verdict）。输出 `{ status: passed|failed|error, summary, evidence, issues }`。
 - `lib/context.js`：`context.md` 纯函数工具。固定七章节：最新进展、推进建议、约定、已定事项、进展、待定问题、下一步；支持整份重写或按章节替换/追加，章节名兼容英文别名。
-- `lib/coordinator.js`：只挂载在主控 preset 中的插件：中文主控提示词 + 十四个工具：
+- `lib/coordinator.js`：只挂载在主控 preset 中的插件：中文主控提示词 + 二十一个工具：
   - 事项：`space_create / space_update / space_list / space_context_read / space_context_write`；
-  - 任务：`assignment_create`（含 `checks`）、`assignment_send`、`assignment_review`、`assignment_summary`（必填 `conclusion / evidence / open_issues`）、`assignment_list`、`assignment_cancel`、`assignment_stop`、`assignment_resume`、`assignment_takeover`。
-- `lib/client.js`：浏览器端 lazy-CJS bundle（无需构建），全部使用 dsh 原生组件与 `--dsw-*` 设计变量：
-  - 三栏工作台展示事项、事项简报、任务列表、动态流与任务详情；
-  - 任务详情展示机器检查逐项结果、独立复核（摘要/证据/问题/历史复核次数/打开复核会话）、返工与重试记录、结案摘要（核对结论、证据、遗留问题）与交付物；
+  - 任务：`assignment_create`（含 `checks`、`report_path`）、`assignment_send`、`assignment_review`、`assignment_summary`（必填 `conclusion / evidence / open_issues`；`deliverables` 每项 `path` 必填并校验存在）、`assignment_list`、`assignment_cancel`、`assignment_stop`、`assignment_resume`、`assignment_takeover`；
+  - 记忆账本：`memory_add / memory_update / memory_close / memory_list`；
+  - 提醒与周期任务：`schedule_create / schedule_list / schedule_cancel`；
+  - 主控还使用 dsh 原生 `ask_user_question`（`cordis.patch.yml` 中 `tool-ask-user` 显式 `mode: legacy` 阻塞等待回答）向用户发问卷。
+- `lib/client.js`：浏览器端 lazy-CJS bundle（无需构建），全部使用 dsh 原生组件（`P.Modal / P.Input / P.Button / P.Tag / P.SegmentedTabs` 等）与 `--dsw-*` 设计变量：
+  - 三栏工作台展示事项、事项简报、任务列表、动态流与任务详情；tabs 为 任务 / 事项简报 / 动态流 / 记忆账本 / 定时提醒；
+  - 写操作：新建/编辑事项模态框（名称、目标、关联项目）、编辑完整 `context.md` 模态框、任务操作区（停止/取消/续跑/返工反馈/标记完成），失败在表单/操作区显示明确错误并回滚忙碌状态；
+  - 任务详情展示机器检查逐项结果、独立复核（摘要/证据/问题/历史复核次数/打开复核会话）、返工与重试记录、结案摘要（核对结论、证据、遗留问题）、任务报告文件（路径/存在性/大小/内容）与交付物（校验状态/大小/校验时间/解析路径）；
+  - 记忆账本按纠正/约束/待答问题分组展示（含状态、备注、关闭说明、关联事项）；定时提醒展示一次性/周期任务状态、下次或计划时间、触发次数与送达时间；
   - 旧 Session 面板显示调度任务及核对/复核摘要。
 - `cordis.patch.yml`：dsh bundle patch，插入全局调度服务行、`coordinator` 主控 preset 与只读 `reviewer` 复核 preset。
 
@@ -64,8 +70,11 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 | `reviewTimeoutMs` | `300000` | 等待独立复核完成的超时（毫秒） |
 | `deliveryRetryMs` | `300` | 待投队列重试基础间隔（毫秒） |
 | `reportMaxChars` | `8000` | 单次回报文本最大字符数 |
+| `reportFileMaxBytes` | `524288` | 读取任务报告文件内容的最大字节数（超出截断） |
+| `minReminderIntervalMs` | `1000` | 周期任务最小间隔（毫秒） |
+| `maxRemindersPerCoordinator` | `100` | 单个主控未完成提醒/周期任务上限 |
 | `taskTimeoutMs` | `1800000` | 等待任务会话完成的超时（毫秒） |
-| `stateFile` | `$DSH_HOME/storages/dsh-plugin-dispatch/state.json` | v3 状态文件路径 |
+| `stateFile` | `$DSH_HOME/storages/dsh-plugin-dispatch/state.json` | v4 状态文件路径 |
 | `legacyStateFile` | 与 `stateFile` 同目录的 `tasks.json` | 旧薄版状态文件，仅用于首次迁移读取 |
 | `spacesDir` | 与 `stateFile` 同目录的 `spaces/` | 各事项 `context.md` 目录 |
 | `activityLimit` | `500` | 动态流最多保留条数 |
@@ -121,14 +130,49 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
   - `verifying` 中未完成的复核会话也会尝试恢复；
   - 已持久化但未送达的回报会补投；发送前写入 `attemptedAt`，重启后扫描主控会话日志中的交付键避免崩溃重发造成重复。
 
+## 工作台写操作
+
+- 工作台所有写操作走 `POST /api/dsh-plugin-dispatch/actions`（dsh `webServer` 显式 `auth: 'required'`，未登录返回 401）；`handleHttp` 支持 1MB JSON 请求体，非 POST 返回 405，JSON 非法/校验失败返回 400，任务不存在返回 404，错误响应 `{ ok: false, error }`。
+- Actions：`space_create`（name、goal 必填，可选 project）、`space_update`（name/goal/project 至少一项）、`context_save`（space_id、content 整份写入 `context.md`）、`task_stop`、`task_cancel`、`task_resume`（仅 stopped）、`task_rework`（仅 verifying，message 必填，source=user）、`task_complete`（verifying/taken_over；用户标记默认 conclusion=「用户在工作台标记完成」、evidence=「工作台操作：用户手动标记完成」）。
+- 服务层使用 `*ByUser` actor 方法，不绕过状态机与所有权校验；所有状态迁移记录 `actor: 'user'` 与动态流事件；工作台成功后重新拉取快照。
+
+## 记忆账本
+
+- 三类：`correction`（纠正）、`constraint`（约束）、`open_question`（待答问题）；字段：`id / type / text / note / spaceId / status(open|closed) / createdAt / updatedAt / closedAt / closedNote`，持久化到 `state.json` 的 `memories`。
+- 主控工具：`memory_add`（type/text 必填）、`memory_update`（改 type/text/note/space_id）、`memory_close`（关闭并可写 closedNote）、`memory_list`（按 type/status/space_id 过滤）。
+- 动态事件：`memory.created / memory.updated / memory.closed`；工作台「记忆账本」tab 按三类分组展示全部条目（含全局与关联事项）。
+
+## 定时提醒与周期任务
+
+- `reminders` 持久化到 `state.json`；类型 `one_off`（必须 `delay_seconds` 或 `at`）与 `periodic`（必须 `interval_seconds`，可选首次延迟）；单主控未完成上限 `maxRemindersPerCoordinator`（默认 100），最小间隔 `minReminderIntervalMs`（默认 1000ms）。
+- 主控工具：`schedule_create / schedule_list / schedule_cancel`；`schedule_create` 以主控身份创建，返回 `reminder_id / next_run_at / fire_count` 等。
+- 到点 `fireReminder`：更新 `fireCount / lastFiredAt / nextRunAt`（周期任务若错过多个周期只补一次并跳到下一未来槽位），记 `reminder.fired` 动态，然后把 `[定时提醒]` 或 `[周期任务]` 报告入持久投递队列（kind `reminder / periodic_task`，交付键 `reminder:<id>:<scheduledFor>`，带 `reminderId`）。
+- 投递复用主控忙/离线持久队列：主控忙或离线时不打断当前回合（不使用 steer），空闲/上线后按序投递；`markDeliveryDelivered` 回写提醒的 `lastDeliveredAt / deliveryCount / lastDeliveryKey`。重启后 `scheduleAllReminderTimers` 重新排期，错过的触发补一次，周期任务继续运行；`dispose` 清理定时器。取消提醒会清定时器与未投递队列项。
+
+## 任务报告文件与交付物
+
+- `assignment_create` 支持 `report_path`（默认 `report-<task_id>.md`，相对任务 cwd 或绝对路径）；系统自动追加 `file_exists` 报告文件检查（label「任务报告文件」），任务指令/重试/返工/续跑/恢复提示词均要求把完整报告写入该文件。
+- 轮次结束读取报告文件（上限 `reportFileMaxBytes`，超出截断）写入 `report.file`（path/resolvedPath/exists/size/content/truncated/error），回报文本包含报告文件路径与内容，工作台展示报告文件块。
+- 结案 `assignment_summary` 的 `deliverables` 每项 `{ name, path, note }`，`path` 必填；`validateDeliverables` 按任务 cwd 解析并 `fs.statSync` 校验，缺失时抛出「交付物校验失败，不能结案：…」并保持任务原状态；通过时登记 `resolvedPath / exists / size / isDir / checkedAt / error`，工作台显示校验标签、大小与时间。
+
+## 问卷
+
+- 主控需要用户决策时使用 dsh 原生 `ask_user_question` 工具（`tool-ask-user` 显式 `config.mode: legacy`），内部走 `ctx.userQuestions.ask` 阻塞等待，由 dsh 原生 UI 渲染问题卡片并回传结构化 `{ answers: [{ id, selected, custom? }] }`；工具结果直接回到主控对话。
+- 主控忙或离线时任务回报、复核回报与提醒仍进入持久队列，不通过 steer 打断主控回合；问卷回答走原生卡片提交，不阻塞其他会话。
+
+## 并行任务
+
+- `assignment_create` 连续派发多个独立任务时，任务各自拥有独立执行会话（`taskSessionId`）、报告文件、机器检查与轮次记录；调度器按 `maxConcurrentTasks`（默认 2）并行启动，超出上限的任务保持 `queued`，任一任务完成/取消/停止后自动补位。
+- 各任务回报按交付键独立投递与去重；并行任务之间文件、报告、检查、返工/重试计数互不共享。
+
 ## 数据与迁移
 
-- v3 状态文件（默认 `state.json`）：`version: 3`，保存 `spaces`、`tasks`、`activity`、`pendingDeliveries`、`deliveredKeys`。
-- 事项简报：`spaces/<spaceId>/context.md`，直接落盘，可被主控工具读写。
-- 启动时兼容迁移旧版 `tasks.json` 与 v2 状态；旧 `tasks.json` 不被修改或删除。
+- v4 状态文件（默认 `state.json`）：`version: 4`，保存 `spaces`、`tasks`、`memories`、`reminders`、`activity`、`pendingDeliveries`、`deliveredKeys`；v3 状态自动升级补齐空 `memories / reminders`。
+- 事项简报：`spaces/<spaceId>/context.md`，直接落盘，可被主控工具与工作台读写。
+- 启动时兼容迁移旧版 `tasks.json` 与 v2/v3 状态；旧 `tasks.json` 不被修改或删除。
 
 ## 与后续批次的接口
 
-- `apiVersion: 1` 的 `/api/dsh-plugin-dispatch/workbench` 响应已独立包含 `spaces / tasks / activity / summary / pendingDeliveries`，可增字段而不破坏前端。
-- 任务记录包含 `checks / verification（checks、review、reviewHistory、manual）/ reworkHistory / statusHistory / retryCount / reworkCount / resumeCount / stopReason / queueReason` 等字段。
-- 动态流条目带 `spaceId` 与 `taskId`，已记录 `task.verification / task.retry / task.rework / task.stopped / task.recovering / review.started / review.completed / review.error / task.closed` 等事件。
+- `apiVersion: 2` 的 `/api/dsh-plugin-dispatch/workbench` 响应包含 `spaces / tasks / memories / reminders / activity / summary / pendingDeliveries`，可增字段而不破坏前端。
+- 任务记录包含 `checks / reportPath / verification（checks、review、reviewHistory、manual）/ reworkHistory / statusHistory / retryCount / reworkCount / resumeCount / stopReason / queueReason / deliverables` 等字段；交付物条目含 `resolvedPath / exists / size / isDir / checkedAt / error`。
+- 动态流条目带 `spaceId` 与 `taskId`，已记录 `task.verification / task.retry / task.rework / task.stopped / task.recovering / review.started / review.completed / review.error / task.closed / space.created / space.updated / context.updated / memory.created / memory.updated / memory.closed / reminder.scheduled / reminder.fired / reminder.cancelled` 等事件。
