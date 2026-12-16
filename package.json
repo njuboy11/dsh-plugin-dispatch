@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-dispatch",
-  "version": "0.4.0",
-  "description": "Bunny-style dispatch plugin for dsh: coordinator preset, independent task sessions, spaces with context.md, machine checks, read-only review, verification gates, task state machine, restart recovery, native workbench with write actions, memory ledger, reminders/periodic tasks, task report files, deliverable checks and native user questions.",
+  "version": "0.5.0",
+  "description": "Bunny-style dispatch plugin for dsh: one global Bunny main conversation, right-side collapsible Bunny workbench panel, hidden coordinator preset, independent task sessions, spaces with context.md, machine checks, read-only review, verification gates, task state machine, restart recovery, write actions, memory ledger, reminders/periodic tasks, task report files, deliverable checks and native user questions.",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -36,11 +36,14 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-session-panel",
         "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
