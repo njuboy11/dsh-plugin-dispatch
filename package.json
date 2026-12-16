@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-dispatch",
-  "version": "0.2.0",
-  "description": "Bunny-style dispatch plugin for dsh: coordinator preset, independent DeepSeek Flash task sessions, spaces with context.md briefs, and a native full workbench.",
+  "version": "0.3.0",
+  "description": "Bunny-style dispatch plugin for dsh: coordinator preset, independent task sessions, spaces with context.md, machine checks, read-only review, verification gates, task state machine, restart recovery and a native workbench.",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -15,7 +15,9 @@
     "./coordinator": "./lib/coordinator.js",
     "./context": "./lib/context.js",
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./checks": "./lib/checks.js",
+    "./review": "./lib/review.js"
   },
   "files": [
     "lib/",

@@ -17,8 +17,17 @@
         taskPreset: standard
         # 主控 preset id（与下方 preset-coordinator 的 id 一致）
         coordinatorPreset: coordinator
+        # 只读复核 preset（与下方 preset-reviewer 的 id 一致）
+        reviewPreset: reviewer
+        reviewProvider: deepseek-official
+        reviewModel: deepseek-flash
+        reviewReasoningEffort: max
+        # 调度与恢复上限
+        maxConcurrentTasks: 2
+        maxRetries: 2
+        maxReworks: 2
 
-    # 2) 主控 preset：基础工具 + 调度提示词 + 五个 space_* 与五个 assignment_* 工具
+    # 2) 主控 preset：基础工具 + 调度提示词 + 五个 space_* 与九个 assignment_* 工具
     - id: preset-coordinator
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -78,3 +87,30 @@
                   tailChars: 1024
           - id: dispatch-coordinator
             name: dsh-plugin-dispatch/coordinator
+
+    # 3) 只读复核 preset：只能读文件/搜索，不能写入、编辑或运行命令
+    - id: preset-reviewer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: reviewer
+        name: 只读复核
+        description: 只读检查交付物并给出复核结论（不能修改文件或执行命令）
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a read-only reviewer powered by the {{model}} model.
+              suffix: Inspect deliverables carefully with read-only tools and reply with the requested JSON verdict. Never modify files.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: false
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
