@@ -1,6 +1,6 @@
 # dsh-plugin-dispatch
 
-在 dsh（0.3.0-rc.3）上实现「高级模型主控 + 次等模型执行」的完整版调度插件（Batch 1–6，单 Bunny 主对话 + 右侧「Bunny 工作台」+ Bunny 模型设置）：
+在 dsh（0.3.0-rc.3）上实现「高级模型主控 + 次等模型执行」的完整版调度插件（Batch 1–7，单 Bunny 主对话 + 右侧「Bunny 工作台」+ Bunny 模型设置）：
 
 - **Batch 1**：主控 preset、事项（space）与七章节 `context.md` 简报、独立执行会话（默认 `deepseek-official/deepseek-flash` + `reasoningEffort: max`）、`[任务回报]` 自动回主控、原生工作台（事项/简报/任务详情/动态流/打开任务或复核会话）。
 - **Batch 2**：完成标准的机器检查（任务结束时自动运行，写入 `verification`）、核对门禁（回报送达 + 必须给出 conclusion、至少一条 evidence、open_issues；机器检查/独立复核不得失败或进行中才能结案）、独立只读复核（`reviewer` preset，仅 read/glob/grep）、返工（主控 `assignment_send` 或复核 `auto_rework`）与返工上限、遗留问题、核对/返工记录在工作台与动态流展示。
@@ -8,6 +8,7 @@
 - **Batch 4**：原生工作台写操作（新建/编辑事项、编辑保存 `context.md`、任务停止/取消/续跑/返工/标记完成，经带认证的 `POST /api/dsh-plugin-dispatch/actions` 落盘，失败明确提示）、记忆账本（纠正/约束/待答问题三类，主控 `memory_add/update/close/list` 工具，工作台查看）、定时提醒与周期任务（主控 `schedule_create/list/cancel` 工具，到点作为新一轮唤醒主控，主控忙/离线时持久排队不打断，落盘且重启不丢、错过只补一次）、任务报告文件（默认 `report-<taskId>.md`，自动追加存在性检查并读取内容进回报与工作台）与结案交付物登记（`path` 必填、结案时校验文件存在，缺失拒绝结案）、dsh 原生问卷（主控使用 `ask_user_question` / `ctx.userQuestions` 发起并拿回结构化回答）、并行任务（多任务独立会话/报告/检查互不干扰）。
 - **Batch 5（单 Bunny）**：全局唯一 Bunny 主对话（持久化在 state 的 `bunny` 字段，左栏「Bunny」入口首次点击创建、之后再点仍打开同一会话，dsh 重启后入口仍指向同一会话）；新建会话预设选择器隐藏「主控模式」，`sessionController.create` 拒绝再创建主控预设并防止复用 Bunny 会话；取消侧栏「调度工作台」独立页，工作台改为 Bunny 主对话右侧可收起/展开的「Bunny 工作台」面板（默认展开、记住上次收起状态，原有事项/任务/简报/动态/记忆/提醒/写操作全部保留）。
 - **Batch 6（Bunny 设置与模型同步）**：右侧「Bunny 工作台」顶部新增「Bunny 设置」入口与弹窗（模型区）：「Bunny 助手模型」（主模型）与「任务模型」均可选择模型 + 思考强度，任务模型支持「恢复默认」。助手模型保存后同步到 Bunny 主对话后续轮次，并写入 state 的 `modelSettings.main`；Bunny 主对话输入框不再提供模型选择控件，只显示当前助手模型徽标（悬浮显示助手模型/任务模型两行），模型只能在 Bunny 设置中修改；任务模型保存/恢复默认后写入 state 的 `modelSettings.task`，立即同步所有未结案旧任务（`queued / running / verifying / stopped`）的记录、运行中任务/复核会话（已有会话级覆盖的除外），并在之后新建、续跑、返工、恢复的任务/复核会话上显式应用新模型；已结案/取消/接管任务保留历史模型显示。右侧任务会话输入框提供任务会话级模型选择控件：默认跟随设置任务模型，可只为该会话单独选模型，会话级覆盖写入 state 的 `taskSessionModels`，不改设置默认值、不改宿主全局默认模型、不影响其他任务会话或之后新建的任务；未单独设置的会话始终跟随设置任务模型；工作台标签在右侧栏固定不可关闭（无关闭按钮，中键/快捷键/右键菜单均无法关闭，「全部标签」下拉只切换）。
+- **Batch 7（运行器空转与超时兜底）**：`watchTask` 按本轮 followup 的消息 id 绑定目标 turn（外部注入多 turn 不串轮），`reply` 只取目标 turn 最后一条 assistant 消息的文本（末条无 text 即空，不再回退旧 step/turn）；`turn/end completed` 时若末条 assistant 既无非空 text 也无 tool-call，判定为模型回合空转，不置 `completed`/不跑检查/不报 `(无文本回复)`，向同一会话自动续跑（提示说明空转并要求先把已整理内容落盘、分步补全），每轮最多 2 次且不占返工/重试配额，超限才以 `empty_turn` 失败；空转诊断（模型、responseId、reasoning 是否含 DSML 标记）写入活动流与日志。`buildInstruction` 及重试/返工/续跑/恢复/空转续跑提示末尾统一追加交付协议（先 write 主报告与 `report.md` 骨架、每完成一节立即 `edit/apply_patch` 落盘、每步必须有工具调用或正文、结束前用 `bash` 核对文件/标题/关键词再写最终回复），保留原绝对路径、工作目录与检查清单。任务总超时默认 90 分钟，新增无进展超时（默认 15 分钟无新事件，有新事件续期）；超时先请求中止/等待当前 turn 结束再失败重试，不向忙会话重叠追加 retry；失败类型区分 `empty_turn` / `timeout` / `model_error`，回报、工作台、活动流与日志显示明确原因。
 
 ## 组成
 
@@ -83,7 +84,9 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 | `reportFileMaxBytes` | `524288` | 读取任务报告文件内容的最大字节数（超出截断） |
 | `minReminderIntervalMs` | `1000` | 周期任务最小间隔（毫秒） |
 | `maxRemindersPerCoordinator` | `100` | 单个主控未完成提醒/周期任务上限 |
-| `taskTimeoutMs` | `1800000` | 等待任务会话完成的超时（毫秒） |
+| `taskTimeoutMs` | `5400000` | 单轮任务总超时（毫秒，默认 90 分钟） |
+| `taskInactivityTimeoutMs` | `900000` | 无进展超时（毫秒，默认 15 分钟无新事件；有新事件自动续期） |
+| `maxEmptyContinues` | `2` | 每轮模型回合空转时最多自动续跑次数（不占返工/重试配额） |
 | `stateFile` | `$DSH_HOME/storages/dsh-plugin-dispatch/state.json` | v5 状态文件路径 |
 | `legacyStateFile` | 与 `stateFile` 同目录的 `tasks.json` | 旧薄版状态文件，仅用于首次迁移读取 |
 | `spacesDir` | 与 `stateFile` 同目录的 `spaces/` | 各事项 `context.md` 目录 |
@@ -124,8 +127,8 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 
 补充规则：
 
-- 任务结束（`turn/end` completed）后自动运行机器检查并写入 `verification`，随后进入 `verifying` 并把 `[任务回报]` 入队投递；
-- 执行失败（cancel/异常/超时等）自动按 `maxRetries` 重试：本轮失败记入 suppressed 报告与 `task.retry` 动态，`runner` 回到 `queued` 开启下一轮；用尽后进入 `stopped(retries_exhausted)` 并投递失败回报；
+- 任务结束（目标 turn `turn/end` completed）时只检查该 turn 最后一条 assistant 消息：若无非空 text 也无 tool-call，判为模型回合空转（`task.empty_turn`，记录模型/responseId/reasoning 是否含 DSML 标记），自动向同一会话续跑最多 `maxEmptyContinues` 次（不跑检查、不报完成、不占重试/返工配额）；超限后以 `failureType=empty_turn` 失败；否则自动运行机器检查并写入 `verification`，进入 `verifying` 并把 `[任务回报]` 入队投递；`reply` 仅取目标 turn 末条 assistant 文本；
+- 执行失败（cancel/异常/超时/空转超限等）自动按 `maxRetries` 重试：失败类型写入 `failureType`（`empty_turn` / `timeout` / `model_error`）与报告/活动流/工作台；本轮失败记入 suppressed 报告与 `task.retry` 动态，`runner` 回到 `queued` 开启下一轮；用尽后进入 `stopped(retries_exhausted)` 并投递失败回报；超时（总超时或无进展超时）会先中止并等待当前 turn 结束再失败/重试，避免与仍在运行的 turn 重叠；
 - `verifying` 调用 `assignment_send` 视为返工，递增 `reworkCount` 并记录 `reworkHistory`，超限进入 `stopped(rework_limit)` 并发 `[任务停止]`；
 - 自动复核 `auto_rework=true` 时复核不通过直接按上述规则自动返工；超限同样停止并上报；
 - 结案门禁：只能在 `verifying` 或 `taken_over` 调用 `assignment_summary`。`verifying` 要求本轮回报已投递、没有 running/failed 的当前复核、机器检查重跑不失败；`conclusion` 必填，`evidence` 至少一条，`open_issues` 可为空数组。核对信息写入 `verification.manual`；
