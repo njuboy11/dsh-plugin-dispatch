@@ -88,7 +88,7 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 | `activityLimit` | `500` | 动态流最多保留条数 |
 | `maxDeliverablesPerTask` | `50` | 单任务最多登记交付物数量 |
 
-唯一 Bunny 主对话由左栏「Bunny」入口创建/打开（模型优先取 Bunny 设置里的助手模型，否则取 dsh 当前默认模型；也可在 Bunny 输入框模型菜单直接切换并与设置双向同步）；新建会话预设选择器不再提供「主控模式」，也不能再创建第二个主控。任务模型与复核模型可在右侧工作台「Bunny 设置」中修改并持久化；复核会话强制使用只读 `reviewer` 预设与当前复核模型。
+唯一 Bunny 主对话由左栏「Bunny」入口创建/打开（模型优先取 Bunny 设置里的助手模型，否则取 dsh 当前默认模型；也可在 Bunny 输入框模型菜单直接切换并与设置双向同步）；点击左栏「Bunny」入口会自动收起左侧栏，腾出助手对话 + 右侧工作台两栏空间，可用宿主侧栏展开按钮/快捷键恢复。新建会话预设选择器不再提供「主控模式」或只读 `reviewer` 复核预设（两者均为插件内部预设，`reviewer` 仅由独立复核会话按 id 挂载），也不能再创建第二个主控。任务模型与复核模型可在右侧工作台「Bunny 设置」中修改并持久化；复核会话强制使用只读 `reviewer` 预设与当前复核模型。
 
 ## 事项与 `context.md`
 
