@@ -1,23 +1,24 @@
 # dsh-plugin-dispatch
 
-在 dsh（0.3.0-rc.3）上实现「高级模型主控 + 次等模型执行」的完整版调度插件（Batch 1–5，单 Bunny 主对话 + 右侧「Bunny 工作台」）：
+在 dsh（0.3.0-rc.3）上实现「高级模型主控 + 次等模型执行」的完整版调度插件（Batch 1–6，单 Bunny 主对话 + 右侧「Bunny 工作台」+ Bunny 模型设置）：
 
 - **Batch 1**：主控 preset、事项（space）与七章节 `context.md` 简报、独立执行会话（默认 `deepseek-official/deepseek-flash` + `reasoningEffort: max`）、`[任务回报]` 自动回主控、原生工作台（事项/简报/任务详情/动态流/打开任务或复核会话）。
 - **Batch 2**：完成标准的机器检查（任务结束时自动运行，写入 `verification`）、核对门禁（回报送达 + 必须给出 conclusion、至少一条 evidence、open_issues；机器检查/独立复核不得失败或进行中才能结案）、独立只读复核（`reviewer` preset，仅 read/glob/grep）、返工（主控 `assignment_send` 或复核 `auto_rework`）与返工上限、遗留问题、核对/返工记录在工作台与动态流展示。
 - **Batch 3**：完整任务状态机（`queued / running / verifying / closed / stopped / cancelled / taken_over`，迁移规则由宿主强制校验）、执行失败自动重试（上限可配）、`stopped` 可续跑/接手、待投回报队列落盘（`pendingDeliveries` + `deliveredKeys`）、主控忙时排队并在空闲后**合并为一条 `[任务回报]`** 投递、dsh 重启后恢复运行中任务（`ctx.agents.resume`，失败则明确标记 `stopped(resume_failed)` 并发送 `[任务停止]`，可用 `assignment_resume` 续跑/新建会话兜底）、未送达回报补投且按交付键去重。
 - **Batch 4**：原生工作台写操作（新建/编辑事项、编辑保存 `context.md`、任务停止/取消/续跑/返工/标记完成，经带认证的 `POST /api/dsh-plugin-dispatch/actions` 落盘，失败明确提示）、记忆账本（纠正/约束/待答问题三类，主控 `memory_add/update/close/list` 工具，工作台查看）、定时提醒与周期任务（主控 `schedule_create/list/cancel` 工具，到点作为新一轮唤醒主控，主控忙/离线时持久排队不打断，落盘且重启不丢、错过只补一次）、任务报告文件（默认 `report-<taskId>.md`，自动追加存在性检查并读取内容进回报与工作台）与结案交付物登记（`path` 必填、结案时校验文件存在，缺失拒绝结案）、dsh 原生问卷（主控使用 `ask_user_question` / `ctx.userQuestions` 发起并拿回结构化回答）、并行任务（多任务独立会话/报告/检查互不干扰）。
 - **Batch 5（单 Bunny）**：全局唯一 Bunny 主对话（持久化在 state 的 `bunny` 字段，左栏「Bunny」入口首次点击创建、之后再点仍打开同一会话，dsh 重启后入口仍指向同一会话）；新建会话预设选择器隐藏「主控模式」，`sessionController.create` 拒绝再创建主控预设并防止复用 Bunny 会话；取消侧栏「调度工作台」独立页，工作台改为 Bunny 主对话右侧可收起/展开的「Bunny 工作台」面板（默认展开、记住上次收起状态，原有事项/任务/简报/动态/记忆/提醒/写操作全部保留）。
+- **Batch 6（Bunny 设置与模型同步）**：右侧「Bunny 工作台」顶部新增「Bunny 设置」入口与弹窗（模型区）：「Bunny 助手模型」（主模型）与「任务模型」均可选择模型 + 思考强度，任务模型支持「恢复默认」。助手模型保存后同步到 Bunny 主对话后续轮次，并与输入框原生模型选择器双向同步（实测 dsh 输入框模型控件在 Bunny 会话可选模型和推理等级）；任务模型保存/恢复默认后写入 state 的 `modelSettings.task`，立即同步所有未结案旧任务（`queued / running / verifying / stopped`）的记录、运行中任务/复核会话，并在之后新建、续跑、返工、恢复的任务/复核会话上显式应用新模型；已结案/取消/接管任务保留历史模型显示。
 
 ## 组成
 
 - `lib/index.js`：宿主插件，提供 `dispatch` 服务（事项、任务状态机、机器检查、独立复核、返工/重试、持久化投递队列、重启恢复、动态流、记忆账本、定时提醒/周期任务、任务报告文件与交付物校验、HTTP API）：
-  - v5 状态持久化到 `state.json`（`version: 5`，`spaces / tasks / memories / reminders / activity / pendingDeliveries / deliveredKeys` 加上 `bunny: { sessionId, createdAt, updatedAt } | null`）；每个事项的 `context.md` 是磁盘上的真实文件；
-  - 自动迁移旧薄版 `tasks.json` 与 v2/v3/v4 状态（v4→v5 补齐 `bunny: null`，保留全部旧数据）；旧状态名 `completed → verifying`、`failed → stopped(legacy_failed)`、`interrupted → stopped(legacy_interrupted)`；
+  - v6 状态持久化到 `state.json`（`version: 6`，`spaces / tasks / memories / reminders / activity / pendingDeliveries / deliveredKeys` 加上 `bunny: { sessionId, createdAt, updatedAt } | null` 与 `modelSettings: { main: { provider, model, reasoningEffort } | null, task: { provider, model, reasoningEffort } | null }`）；每个事项的 `context.md` 是磁盘上的真实文件；
+  - 自动迁移旧薄版 `tasks.json` 与 v2/v3/v4/v5 状态（v4→v5 补齐 `bunny: null`，v5→v6 补齐 `modelSettings: { main: null, task: null }`，保留全部旧数据与既有 `bunny` 会话）；旧状态名 `completed → verifying`、`failed → stopped(legacy_failed)`、`interrupted → stopped(legacy_interrupted)`；
   - 全局唯一 Bunny 主对话由 `agents.create`（`coordinator` 预设、默认取工作区/配置 `bunnyWorkspaceId` 目录）创建并 `sessionTitle.rename('Bunny')`；`requireCoordinator` 只接受该会话 id；通过 Cordis 注入包装 `agentPresets.remoteExportList/select` 与 `sessionController.create`，隐藏并禁止再开第二个主控；
   - 任务执行会话用 `ctx.agents.create` + `agentPresets.mount` 创建，重启恢复用 `ctx.agents.resume`；任务默认 `standard` 预设、`deepseek-official/deepseek-flash` + `effort=max`；
   - 独立复核会话用独立只读 `reviewer` 预设（`dsh-tool-fs` 关闭 write/edit/applyPatch，只读 + 搜索；不挂 bash）；
   - 回报投递：主控在线空闲时立即投递；主控忙时标记 `queuedWhileBusy` 等待；离线/重启期间留在磁盘队列；空闲或重启恢复后按 coordinator 合并为一条带交付键的 `[任务回报]` / `[复核回报]`；发送前落盘 `attemptedAt` 并扫描主控会话日志按交付键去重；
-  - HTTP API：`GET /api/dsh-plugin-dispatch/workbench`（`apiVersion: 2`，含 `spaces`（含 `sections` 与 `contextContent`）、`tasks`、`memories`、`reminders`、`activity`、`summary`、`pendingDeliveries`、`bunny`）、`GET /api/dsh-plugin-dispatch/bunny`（返回 `{ ok, bunny, sessionId }`）、`GET /api/dsh-plugin-dispatch/tasks?sessionId=<主控会话 ID>`（可按 `spaceId` 过滤）以及带认证的 `POST /api/dsh-plugin-dispatch/actions`（工作台写操作与 `bunny_ensure`，`auth: 'required'`，1MB 请求体上限，JSON 错误 400/404 携带明确 `error`）。
+  - HTTP API：`GET /api/dsh-plugin-dispatch/workbench`（`apiVersion: 2`，含 `spaces`（含 `sections` 与 `contextContent`）、`tasks`、`memories`、`reminders`、`activity`、`summary`、`pendingDeliveries`、`bunny`）、`GET /api/dsh-plugin-dispatch/bunny`（返回 `{ ok, bunny, sessionId }`）、`GET /api/dsh-plugin-dispatch/bunny-settings`（返回当前主模型/任务模型、默认值与可用模型目录 `catalog`，含每个模型的思考档位）、`GET /api/dsh-plugin-dispatch/tasks?sessionId=<主控会话 ID>`（可按 `spaceId` 过滤）以及带认证的 `POST /api/dsh-plugin-dispatch/actions`（工作台写操作、`bunny_ensure`、`bunny_set_main_model / bunny_set_task_model / bunny_clear_task_model`，`auth: 'required'`，1MB 请求体上限，JSON 错误 400/404 携带明确 `error`）。
 - `lib/checks.js`：机器检查。支持 `file_exists / file_contains / file_not_contains / heading_contains`（兼容 `exists / contains / not_contains / title_contains` 等别名）；路径相对任务 `cwd`；`heading_contains` 支持 Markdown ATX 与 setext 标题；`case_sensitive: false` 可忽略大小写；最多 50 项，单文件 32MB。
 - `lib/review.js`：只读复核提示词与复核回复解析（优先解析 fenced JSON / 平衡 JSON，兜底纯文本 verdict）。输出 `{ status: passed|failed|error, summary, evidence, issues }`。
 - `lib/context.js`：`context.md` 纯函数工具。固定七章节：最新进展、推进建议、约定、已定事项、进展、待定问题、下一步；支持整份重写或按章节替换/追加，章节名兼容英文别名。
@@ -68,6 +69,8 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 | `reviewPreset` | `reviewer` | 只读复核 preset id |
 | `reviewProvider` / `reviewModel` | 同任务模型 | 复核会话模型 |
 | `reviewReasoningEffort` | 同任务思考强度 | 复核会话思考强度 |
+
+> 任务模型与复核模型在运行时可通过「Bunny 设置」修改；`modelSettings.task` 为空时使用上表配置默认值，恢复默认即清空覆盖。覆盖存在时复核模型跟随任务模型；恢复默认后任务与复核分别回到 `task*` / `review*` 默认值。主模型通过 `modelSettings.main` 覆盖 Bunny 主对话模型；为空时新 Bunny 会话跟随 dsh 当前全局默认模型，已有 Bunny 会话从原生会话模型投影读取。
 | `maxConcurrentTasks` | `2` | 同时运行的任务上限（超过则排队） |
 | `maxRetries` | `2` | 执行失败后的自动重试次数上限 |
 | `maxReworks` | `2` | 返工次数上限（主控返工与自动返工共用，超限停止并上报） |
@@ -85,7 +88,7 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 | `activityLimit` | `500` | 动态流最多保留条数 |
 | `maxDeliverablesPerTask` | `50` | 单任务最多登记交付物数量 |
 
-唯一 Bunny 主对话由左栏「Bunny」入口创建/打开（模型取 dsh 当前默认模型）；新建会话预设选择器不再提供「主控模式」，也不能再创建第二个主控。复核会话强制使用只读 `reviewer` 预设与配置的复核模型。
+唯一 Bunny 主对话由左栏「Bunny」入口创建/打开（模型优先取 Bunny 设置里的助手模型，否则取 dsh 当前默认模型；也可在 Bunny 输入框模型菜单直接切换并与设置双向同步）；新建会话预设选择器不再提供「主控模式」，也不能再创建第二个主控。任务模型与复核模型可在右侧工作台「Bunny 设置」中修改并持久化；复核会话强制使用只读 `reviewer` 预设与当前复核模型。
 
 ## 事项与 `context.md`
 
@@ -170,14 +173,23 @@ dsh plugin --profile <profile> add github:njuboy11/dsh-plugin-dispatch#feat/full
 - `assignment_create` 连续派发多个独立任务时，任务各自拥有独立执行会话（`taskSessionId`）、报告文件、机器检查与轮次记录；调度器按 `maxConcurrentTasks`（默认 2）并行启动，超出上限的任务保持 `queued`，任一任务完成/取消/停止后自动补位。
 - 各任务回报按交付键独立投递与去重；并行任务之间文件、报告、检查、返工/重试计数互不共享。
 
+## Bunny 设置（模型）
+
+- 入口：右侧「Bunny 工作台」顶部齿轮按钮「Bunny 设置」（`data-dispatch-settings-trigger`；弹窗根 `data-dispatch-settings-dialog`）。
+- 模型区两行：
+  - **Bunny 助手模型**（描述「Bunny 自己对话用的模型（主模型）」）：模型 + 思考强度选择器；保存通过宿主 `sessionController.selectModel` 写到 Bunny 主对话会话（对后续轮次生效）并记录到 `state.modelSettings.main`；输入框原生模型菜单选模型/思考强度会由插件包装 `sessionController.selectModel` 自动写回同一设置，两处一致。
+  - **任务模型**（描述「Bunny 派发的任务用的模型」）：模型 + 思考强度选择器；保存记录到 `state.modelSettings.task`，写入所有未结案旧任务（`queued / running / verifying / stopped`）的 `provider / modelName / model / reasoningEffort`，对当前存活的任务/复核会话调用 `agent.model.select(...)`，并在后续 `createTaskAgent / resumeTaskAgent / runReview / recoverReview` 中显式应用（同时覆盖旧任务会话里已记录的旧模型选择）；「恢复默认」清空覆盖并恢复 config 默认任务/复核模型。已结案/取消/接管任务保留历史模型字段。
+- 模型目录来自宿主 `llm` / `modelController.catalog()`，每个模型的思考档位来自 catalog 的 `reasoning.efforts`；非法或不存在的模型会被宿主 400 拒绝且不改变设置。
+- dsh 原生输入框模型按钮在 Bunny 会话中保持可选（模型与推理等级）；本次未替换为只读文本，而是保持原生能力并与 Bunny 设置双向同步。
+
 ## 数据与迁移
 
-- v5 状态文件（默认 `state.json`）：`version: 5`，保存 `spaces`、`tasks`、`memories`、`reminders`、`activity`、`pendingDeliveries`、`deliveredKeys`、`bunny`（`{ sessionId, createdAt, updatedAt } | null`）；v4 状态自动升级补齐 `bunny: null`，v3 状态升级会补齐空 `memories / reminders`，旧数据不丢。
+- v6 状态文件（默认 `state.json`）：`version: 6`，保存 `spaces`、`tasks`、`memories`、`reminders`、`activity`、`pendingDeliveries`、`deliveredKeys`、`bunny`（`{ sessionId, createdAt, updatedAt } | null`）与 `modelSettings`（`{ main, task } | null` 覆盖）；v5 状态自动升级补齐 `modelSettings: { main: null, task: null }`（保留原 `bunny`），v4 状态升级补齐 `bunny: null`，旧数据不丢。
 - 事项简报：`spaces/<spaceId>/context.md`，直接落盘，可被主控工具与工作台读写。
 - 启动时兼容迁移旧版 `tasks.json` 与 v2/v3 状态；旧 `tasks.json` 不被修改或删除。
 
 ## 与后续批次的接口
 
-- `apiVersion: 2` 的 `/api/dsh-plugin-dispatch/workbench` 响应包含 `spaces / tasks / memories / reminders / activity / summary / pendingDeliveries / bunny`，可增字段而不破坏前端；`/api/dsh-plugin-dispatch/bunny` 提供 `{ ok, bunny, sessionId }`。
+- `apiVersion: 2` 的 `/api/dsh-plugin-dispatch/workbench` 响应包含 `spaces / tasks / memories / reminders / activity / summary / pendingDeliveries / bunny`，可增字段而不破坏前端；`/api/dsh-plugin-dispatch/bunny` 提供 `{ ok, bunny, sessionId }`；`/api/dsh-plugin-dispatch/bunny-settings` 提供 `{ main: {saved,effective}, task: {saved,effective,default}, catalog }`。
 - 任务记录包含 `checks / reportPath / verification（checks、review、reviewHistory、manual）/ reworkHistory / statusHistory / retryCount / reworkCount / resumeCount / stopReason / queueReason / deliverables` 等字段；交付物条目含 `resolvedPath / exists / size / isDir / checkedAt / error`。
 - 动态流条目带 `spaceId` 与 `taskId`，已记录 `task.verification / task.retry / task.rework / task.stopped / task.recovering / review.started / review.completed / review.error / task.closed / space.created / space.updated / context.updated / memory.created / memory.updated / memory.closed / reminder.scheduled / reminder.fired / reminder.cancelled` 等事件。
